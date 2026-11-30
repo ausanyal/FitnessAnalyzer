@@ -1,0 +1,3 @@
+# Optional: The app runs on Python 3.9+ standard library out of the box.
+# Install google-genai to use the official Gemini Python SDK directly.
+google-genai>=3.5.0

@@ -1,0 +1,12 @@
+.git/
+.gitignore
+.env
+.env.example
+.venv/
+__pycache__/
+*.pyc
+data/*.db
+data/settings.json
+tests/
+README.md
+.DS_Store

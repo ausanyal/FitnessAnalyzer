@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark light" />
+  <title>PulseCoach — Pixel Watch Health Tracker & AI Coach</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12h4l2.5-6.5L13.5 18l2.5-6h5" />
+        </svg>
+      </div>
+      <div>
+        <h1>PulseCoach</h1>
+        <p class="brand-sub">Pixel Watch · Google Health &amp; Gemini Coach</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <span id="connection-pill" class="pill pill-demo" title="Data connection status">Demo 30d</span>
+
+      <div class="segmented" role="group" aria-label="Time range">
+        <button type="button" class="seg-btn" data-days="14">14d</button>
+        <button type="button" class="seg-btn active" data-days="30">30d</button>
+      </div>
+
+      <button type="button" id="sync-btn" class="btn btn-secondary" title="Sync Google Health & Calendar">
+        Sync Google
+      </button>
+      <a href="/api/export/csv" class="btn btn-secondary" download="pixel-watch-health-export.csv">
+        Export CSV
+      </a>
+      <button type="button" id="theme-toggle" class="btn btn-icon" aria-label="Toggle color theme" title="Toggle dark/light theme">
+        ☀
+      </button>
+      <button type="button" id="settings-btn" class="btn btn-primary">
+        Settings &amp; OAuth
+      </button>
+    </div>
+  </header>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <main class="shell">
+    <!-- KPI Baseline Strip -->
+    <section aria-label="Today's key health metrics" class="kpi-grid" id="kpi-grid"></section>
+
+    <div class="workspace-grid">
+      <!-- Left Main Analytics Column -->
+      <div class="main-col">
+        <!-- Interactive Trend Chart -->
+        <section class="card chart-card" aria-labelledby="chart-heading">
+          <div class="card-header">
+            <div>
+              <h2 id="chart-heading">Trends &amp; Personal Baselines</h2>
+              <p class="muted" id="chart-subtitle">Shaded band shows your 30-day normal range (±1 SD)</p>
+            </div>
+            <div class="segmented" id="chart-tabs" role="tablist" aria-label="Chart view">
+              <button type="button" role="tab" aria-selected="true" class="seg-btn active" data-chart="readiness_sleep">Readiness &amp; Sleep</button>
+              <button type="button" role="tab" aria-selected="false" class="seg-btn" data-chart="hrv_rhr">HRV &amp; RHR</button>
+              <button type="button" role="tab" aria-selected="false" class="seg-btn" data-chart="sleep_stages">Sleep Stages</button>
+              <button type="button" role="tab" aria-selected="false" class="seg-btn" data-chart="activity">Activity</button>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <svg id="trend-svg" class="trend-svg" viewBox="0 0 760 270" role="img" aria-label="Health trends chart"></svg>
+            <div id="chart-tooltip" class="chart-tooltip" hidden></div>
+          </div>
+          <div class="chart-legend" id="chart-legend"></div>
+        </section>
+
+        <!-- AI Morning / Evening Briefings -->
+        <section class="card" aria-labelledby="briefing-heading">
+          <div class="card-header">
+            <div>
+              <h2 id="briefing-heading">AI Health Briefings</h2>
+              <p class="muted">Compares your Pixel Watch vitals against baselines + tomorrow's calendar</p>
+            </div>
+            <div class="btn-row">
+              <button type="button" id="btn-morning-briefing" class="btn btn-primary">Morning Briefing</button>
+              <button type="button" id="btn-evening-briefing" class="btn btn-secondary">Evening Wind-Down</button>
+            </div>
+          </div>
+          <div id="briefing-body" class="markdown-body briefing-box">
+            <p class="muted">Click <strong>Morning Briefing</strong> or <strong>Evening Wind-Down</strong> to generate a personalized Gemini 4 Hydrogen report.</p>
+          </div>
+        </section>
+
+        <!-- Anomalies + Calendar Correlations -->
+        <div class="two-col">
+          <section class="card" aria-labelledby="anomalies-heading">
+            <div class="card-header">
+              <div>
+                <h2 id="anomalies-heading">Baseline Anomalies</h2>
+                <p class="muted">Illness strain &amp; circadian shift detection</p>
+              </div>
+            </div>
+            <div id="anomalies-list" class="stack-list"></div>
+          </section>
+
+          <section class="card" aria-labelledby="calendar-heading">
+            <div class="card-header">
+              <div>
+                <h2 id="calendar-heading">Calendar Correlations</h2>
+                <p class="muted">Schedule impact on sleep &amp; workouts</p>
+              </div>
+            </div>
+            <div id="calendar-correlations" class="stack-list"></div>
+          </section>
+        </div>
+
+        <!-- Habit Experiments -->
+        <section class="card" aria-labelledby="experiments-heading">
+          <div class="card-header">
+            <div>
+              <h2 id="experiments-heading">Personal Habit Experiments</h2>
+              <p class="muted">Test lifestyle changes (e.g., caffeine cutoff) against your baseline</p>
+            </div>
+            <button type="button" id="open-exp-btn" class="btn btn-secondary">+ New Experiment</button>
+          </div>
+          <div id="experiments-list" class="stack-list"></div>
+        </section>
+      </div>
+
+      <!-- Right Sticky AI Coach Chat Column -->
+      <aside class="coach-col" aria-label="Gemini AI Health Coach">
+        <section class="card coach-card">
+          <div class="card-header">
+            <div>
+              <h2>Gemini Health Coach</h2>
+              <p class="muted" id="coach-model-label">Model: gemini-4-hydrogen</p>
+            </div>
+            <button type="button" id="clear-chat-btn" class="btn btn-ghost">Clear</button>
+          </div>
+
+          <div class="quick-prompts" aria-label="Suggested questions">
+            <button type="button" class="chip" data-prompt="Why did my HRV drop recently, and was there a strain or travel pattern?">Why did my HRV drop?</button>
+            <button type="button" class="chip" data-prompt="Plan my ideal bedtime and wake-up window around tomorrow's Google Calendar.">Plan tonight's bedtime</button>
+            <button type="button" class="chip" data-prompt="How is my active habit experiment affecting my sleep score and recovery?">Check my experiment</button>
+            <button type="button" class="chip" data-prompt="Which calendar habits are causing missed workouts or late nights?">Audit my schedule</button>
+          </div>
+
+          <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+
+          <form id="chat-form" class="chat-form">
+            <label for="chat-input" class="sr-only">Ask your health coach</label>
+            <input
+              id="chat-input"
+              type="text"
+              placeholder="Ask about sleep, HRV, workouts, or tomorrow's schedule..."
+              autocomplete="off"
+              required
+            />
+            <button type="submit" id="chat-send-btn" class="btn btn-primary">Send</button>
+          </form>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <!-- Settings & OAuth Modal (Native <dialog>) -->
+  <dialog id="settings-dialog" class="modal">
+    <form id="settings-form" method="dialog" class="modal-content">
+      <div class="modal-header">
+        <h2>Settings &amp; Integrations</h2>
+        <button type="button" class="btn btn-icon" id="close-settings-btn" aria-label="Close settings">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <fieldset class="field-group">
+          <legend>1. Gemini AI Coach</legend>
+          <label>
+            Gemini API Key
+            <input type="password" name="gemini_api_key" id="set-gemini-key" placeholder="AIza... (leave blank to keep existing)" autocomplete="off" />
+          </label>
+          <label>
+            Model
+            <select name="gemini_model" id="set-gemini-model">
+              <option value="gemini-4-hydrogen">gemini-4-hydrogen (Fast, balanced — Recommended)</option>
+              <option value="gemini-4-argon">gemini-4-argon (Efficient reasoning)</option>
+              <option value="gemini-4-neon">gemini-4-neon (Frontier intelligence)</option>
+            </select>
+          </label>
+        </fieldset>
+
+        <fieldset class="field-group">
+          <legend>2. Google Health API (Pixel Watch) &amp; Calendar OAuth</legend>
+          <p class="helper">
+            In Google Cloud Console, enable <strong>Google Health API</strong> &amp; <strong>Google Calendar API</strong>, create a Web OAuth 2.0 Client ID, and add this Redirect URI:
+            <code id="redirect-uri-display">http://127.0.0.1:8765/auth/google/callback</code>
+          </p>
+          <label>
+            Google Client ID
+            <input type="text" name="google_client_id" id="set-google-id" placeholder="1234567890-xxx.apps.googleusercontent.com" />
+          </label>
+          <label>
+            Google Client Secret
+            <input type="password" name="google_client_secret" id="set-google-secret" placeholder="GOCSPX-... (leave blank to keep existing)" autocomplete="off" />
+          </label>
+          <div class="oauth-actions">
+            <button type="button" id="connect-google-btn" class="btn btn-primary">Connect Google Health &amp; Calendar</button>
+            <button type="button" id="disconnect-google-btn" class="btn btn-secondary" hidden>Disconnect</button>
+          </div>
+        </fieldset>
+
+        <fieldset class="field-group">
+          <legend>3. Personal Targets</legend>
+          <div class="three-col">
+            <label>
+              Target Bedtime
+              <input type="time" name="target_bedtime" id="set-bedtime" value="23:00" />
+            </label>
+            <label>
+              Sleep Goal (hrs)
+              <input type="number" step="0.5" min="5" max="11" name="target_sleep_hours" id="set-sleep-hrs" value="7.5" />
+            </label>
+            <label>
+              Daily Steps
+              <input type="number" step="500" min="2000" max="30000" name="target_steps" id="set-steps" value="9000" />
+            </label>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" id="reset-demo-btn" class="btn btn-ghost">Reload Demo Data</button>
+        <div class="btn-row">
+          <button type="button" id="cancel-settings-btn" class="btn btn-secondary">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Settings</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- New Experiment Modal -->
+  <dialog id="exp-dialog" class="modal">
+    <form id="exp-form" class="modal-content">
+      <div class="modal-header">
+        <h2>New Habit Experiment</h2>
+        <button type="button" class="btn btn-icon" id="close-exp-btn" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <label>
+          Experiment Name
+          <input type="text" name="name" placeholder="e.g., No screens after 10:30 PM" required />
+        </label>
+        <label>
+          Hypothesis
+          <input type="text" name="hypothesis" placeholder="e.g., Improves deep sleep and raises HRV by 5ms" required />
+        </label>
+        <div class="two-col">
+          <label>
+            Start Date
+            <input type="date" name="start_date" id="exp-start-date" required />
+          </label>
+          <label>
+            Target Metric
+            <select name="target_metric">
+              <option value="sleep_score">Sleep Score</option>
+              <option value="hrv_rmssd">HRV (RMSSD)</option>
+              <option value="readiness_score">Readiness Score</option>
+              <option value="resting_hr">Resting Heart Rate</option>
+              <option value="deep_sleep_min">Deep Sleep (min)</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="cancel-exp-btn" class="btn btn-secondary">Cancel</button>
+        <button type="submit" class="btn btn-primary">Start Experiment</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
