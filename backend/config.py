@@ -9,6 +9,9 @@ import os
 from pathlib import Path
 from typing import Any, Dict
 
+from backend.gcs_store import download_file as gcs_download_file
+from backend.gcs_store import upload_file as gcs_upload_file
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
 FRONTEND_DIR = ROOT_DIR / "frontend"
@@ -41,8 +44,16 @@ def ensure_data_dir() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 
+_SETTINGS_BOOTSTRAPPED = False
+
+
 def load_saved_settings() -> Dict[str, Any]:
+    global _SETTINGS_BOOTSTRAPPED
     ensure_data_dir()
+    if not _SETTINGS_BOOTSTRAPPED:
+        _SETTINGS_BOOTSTRAPPED = True
+        if not SETTINGS_PATH.exists():
+            gcs_download_file("settings.json", SETTINGS_PATH)
     if not SETTINGS_PATH.exists():
         return {}
     try:
@@ -70,6 +81,7 @@ def save_settings(updates: Dict[str, Any]) -> Dict[str, Any]:
         if key in allowed_keys and value is not None:
             current[key] = value
     SETTINGS_PATH.write_text(json.dumps(current, indent=2), encoding="utf-8")
+    gcs_upload_file("settings.json", SETTINGS_PATH, content_type="application/json")
     return current
 
 

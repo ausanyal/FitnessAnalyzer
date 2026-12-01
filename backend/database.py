@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
 from backend.config import DB_PATH, ensure_data_dir
+from backend.gcs_store import download_file as gcs_download_file
+from backend.gcs_store import upload_file as gcs_upload_file
 
 
 def _utc_now() -> str:
@@ -15,7 +17,7 @@ def _utc_now() -> str:
 
 
 @contextmanager
-def get_conn(db_path: Optional[Path] = None) -> Iterator[sqlite3.Connection]:
+def get_conn(db_path: Optional[Path] = None, sync_gcs: bool = False) -> Iterator[sqlite3.Connection]:
     ensure_data_dir()
     path = db_path or DB_PATH
     conn = sqlite3.connect(str(path))
@@ -25,9 +27,14 @@ def get_conn(db_path: Optional[Path] = None) -> Iterator[sqlite3.Connection]:
         conn.commit()
     finally:
         conn.close()
+    if sync_gcs and db_path is None:
+        gcs_upload_file("healthtracker.db", DB_PATH)
 
 
 def init_db(db_path: Optional[Path] = None) -> None:
+    ensure_data_dir()
+    if db_path is None and not DB_PATH.exists():
+        gcs_download_file("healthtracker.db", DB_PATH)
     with get_conn(db_path) as conn:
         conn.executescript(
             """
@@ -110,7 +117,7 @@ def init_db(db_path: Optional[Path] = None) -> None:
 
 def upsert_daily_metrics(rows: List[Dict[str, Any]], db_path: Optional[Path] = None) -> int:
     now = _utc_now()
-    with get_conn(db_path) as conn:
+    with get_conn(db_path, sync_gcs=True) as conn:
         for row in rows:
             conn.execute(
                 """
@@ -200,7 +207,7 @@ def count_metrics(db_path: Optional[Path] = None) -> int:
 
 
 def clear_demo_data(db_path: Optional[Path] = None) -> None:
-    with get_conn(db_path) as conn:
+    with get_conn(db_path, sync_gcs=True) as conn:
         conn.execute("DELETE FROM daily_metrics WHERE source = 'demo'")
         conn.execute("DELETE FROM calendar_events WHERE source = 'demo'")
 
@@ -266,7 +273,7 @@ def create_experiment(
     db_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     now = _utc_now()
-    with get_conn(db_path) as conn:
+    with get_conn(db_path, sync_gcs=True) as conn:
         cur = conn.execute(
             """
             INSERT INTO experiments (name, hypothesis, start_date, end_date, status, target_metric, created_at)
@@ -279,7 +286,7 @@ def create_experiment(
 
 
 def update_experiment_status(exp_id: int, status: str, end_date: Optional[str] = None, db_path: Optional[Path] = None) -> Optional[Dict[str, Any]]:
-    with get_conn(db_path) as conn:
+    with get_conn(db_path, sync_gcs=True) as conn:
         if end_date:
             conn.execute(
                 "UPDATE experiments SET status = ?, end_date = ? WHERE id = ?",
@@ -293,7 +300,7 @@ def update_experiment_status(exp_id: int, status: str, end_date: Optional[str] =
 
 def save_briefing(date: str, kind: str, model: str, content: str, db_path: Optional[Path] = None) -> Dict[str, Any]:
     now = _utc_now()
-    with get_conn(db_path) as conn:
+    with get_conn(db_path, sync_gcs=True) as conn:
         cur = conn.execute(
             "INSERT INTO briefings (date, kind, model, content, created_at) VALUES (?, ?, ?, ?, ?)",
             (date, kind, model, content, now),
@@ -310,7 +317,7 @@ def get_recent_briefings(limit: int = 10, db_path: Optional[Path] = None) -> Lis
 
 def save_chat_message(role: str, content: str, interaction_id: Optional[str] = None, db_path: Optional[Path] = None) -> Dict[str, Any]:
     now = _utc_now()
-    with get_conn(db_path) as conn:
+    with get_conn(db_path, sync_gcs=True) as conn:
         cur = conn.execute(
             "INSERT INTO chat_messages (role, content, interaction_id, created_at) VALUES (?, ?, ?, ?)",
             (role, content, interaction_id, now),
@@ -328,7 +335,7 @@ def get_chat_history(limit: int = 40, db_path: Optional[Path] = None) -> List[Di
 
 
 def clear_chat_history(db_path: Optional[Path] = None) -> None:
-    with get_conn(db_path) as conn:
+    with get_conn(db_path, sync_gcs=True) as conn:
         conn.execute("DELETE FROM chat_messages")
 
 
@@ -342,7 +349,7 @@ def save_oauth_token(
     db_path: Optional[Path] = None,
 ) -> None:
     now = _utc_now()
-    with get_conn(db_path) as conn:
+    with get_conn(db_path, sync_gcs=True) as conn:
         conn.execute(
             """
             INSERT INTO oauth_tokens (provider, access_token, refresh_token, expires_at, scope, health_user_id, updated_at)
@@ -366,5 +373,5 @@ def get_oauth_token(provider: str = "google", db_path: Optional[Path] = None) ->
 
 
 def delete_oauth_token(provider: str = "google", db_path: Optional[Path] = None) -> None:
-    with get_conn(db_path) as conn:
+    with get_conn(db_path, sync_gcs=True) as conn:
         conn.execute("DELETE FROM oauth_tokens WHERE provider = ?", (provider,))

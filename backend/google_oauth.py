@@ -436,9 +436,11 @@ def sync_google_health_and_calendar(days: int = 30) -> Dict[str, Any]:
         clear_demo_data()
         synced_metrics = upsert_daily_metrics(list(daily_map.values()))
 
-    return {
+    result = {
         "synced_days": synced_metrics,
         "synced_events": 0,
         "fetched_counts": fetched_counts,
         "warnings": warnings,
     }
+    print(f"[HealthTracker Sync] {json.dumps(result)}", flush=True)
+    return result
