@@ -756,7 +756,14 @@ function wireEvents() {
       renderAnomalies(res.dashboard.anomalies);
       renderCorrelations(res.dashboard.correlations);
       updateConnectionUi(res.dashboard);
-      showToast(`Synced ${res.sync.synced_days} health days & ${res.sync.synced_events} calendar events.`);
+      const warnCount = (res.sync.warnings || []).length;
+      if (res.sync.synced_days === 0 && warnCount > 0) {
+        showToast(`Calendar synced (${res.sync.synced_events} events), but Health API returned: ${res.sync.warnings[0]}`, true);
+      } else if (warnCount > 0) {
+        showToast(`Synced ${res.sync.synced_days} health days & ${res.sync.synced_events} calendar events (${warnCount} partial warnings).`);
+      } else {
+        showToast(`Synced ${res.sync.synced_days} Pixel Watch days & ${res.sync.synced_events} calendar events!`);
+      }
     } catch (err) {
       showToast(err.message, true);
     } finally {
