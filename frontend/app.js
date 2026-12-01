@@ -470,61 +470,8 @@ function renderAnomalies(anomalies) {
   }
 }
 
-function renderCorrelations(corr) {
-  const box = $("#calendar-correlations");
-  box.textContent = "";
-  if (!corr) return;
-
-  const addItem = (title, tag, detail, severity = "normal") => {
-    const item = document.createElement("div");
-    item.className = "list-item";
-    const head = document.createElement("div");
-    head.className = "list-item-head";
-    const t = document.createElement("span");
-    t.className = "list-item-title";
-    t.textContent = title;
-    const b = document.createElement("span");
-    b.className = `badge badge-${severity}`;
-    b.textContent = tag;
-    head.append(t, b);
-    const p = document.createElement("p");
-    p.className = "list-item-body";
-    p.textContent = detail;
-    item.append(head, p);
-    box.appendChild(item);
-  };
-
-  for (const lw of corr.late_evening_impacts || []) {
-    addItem(
-      `Late evening event: ${lw.event}`,
-      lw.date,
-      `Ended at ${lw.ended_at} → bedtime shifted to ${lw.bedtime} (Sleep Score: ${lw.sleep_score}).`,
-      "watch"
-    );
-  }
-  for (const mw of corr.missed_workouts || []) {
-    addItem(
-      `Missed workout: ${mw.event}`,
-      mw.date,
-      `Scheduled at ${mw.scheduled_time}, but only ${mw.active_zone_min} Active Zone Min logged.`,
-      "watch"
-    );
-  }
-  if ((corr.tomorrow_events || []).length) {
-    const first = corr.tomorrow_events[0];
-    addItem(
-      `Tomorrow (${corr.tomorrow_date}): ${corr.tomorrow_events.length} events`,
-      first.start_time,
-      `First up: ${first.title} (${first.start_time}–${first.end_time}).`,
-      "optimal"
-    );
-  }
-  if (!box.childNodes.length) {
-    const p = document.createElement("p");
-    p.className = "muted";
-    p.textContent = "No calendar conflicts detected against your sleep or workout goals.";
-    box.appendChild(p);
-  }
+function renderCorrelations() {
+  // Calendar integration intentionally disabled
 }
 
 function renderExperiments(exps) {
@@ -580,7 +527,7 @@ function renderChat(messages) {
     welcome.className = "chat-bubble chat-assistant markdown-body";
     renderMarkdown(
       welcome,
-      "Hi! I'm **PulseCoach**, connected to your Pixel Watch metrics and Google Calendar. Ask me about your sleep, HRV dips, illness/travel signals, or tomorrow's schedule."
+      "Hi! I'm **PulseCoach**, connected to your Pixel Watch (Google Health) metrics. Ask me about your sleep stages, HRV dips, illness/travel signals, or workout recovery."
     );
     container.appendChild(welcome);
     return;
@@ -602,17 +549,9 @@ function updateConnectionUi(data) {
   const pill = $("#connection-pill");
   const conn = data.connection || {};
   const cfg = data.config || {};
-  if (conn.health_connected && conn.calendar_connected) {
-    pill.textContent = "Health + Calendar Live";
+  if (conn.health_connected) {
+    pill.textContent = "Pixel Watch Live";
     pill.className = "pill pill-live";
-    $("#disconnect-google-btn").hidden = false;
-  } else if (conn.health_connected) {
-    pill.textContent = "Google Health Live";
-    pill.className = "pill pill-live";
-    $("#disconnect-google-btn").hidden = false;
-  } else if (conn.calendar_connected) {
-    pill.textContent = "Calendar Live (Connect Health)";
-    pill.className = "pill pill-demo";
     $("#disconnect-google-btn").hidden = false;
   } else {
     pill.textContent = `Demo ${state.days}d`;
@@ -622,9 +561,6 @@ function updateConnectionUi(data) {
   $("#connect-health-btn").textContent = conn.health_connected
     ? "✓ Pixel Watch Connected (Reconnect)"
     : "Connect Pixel Watch (Google Health)";
-  $("#connect-calendar-btn").textContent = conn.calendar_connected
-    ? "✓ Calendar Connected (Reconnect)"
-    : "Connect Google Calendar";
 
   $("#coach-model-label").textContent = cfg.has_gemini_api_key
     ? `Live · ${cfg.gemini_model}`
@@ -772,11 +708,11 @@ function wireEvents() {
       updateConnectionUi(res.dashboard);
       const warnCount = (res.sync.warnings || []).length;
       if (res.sync.synced_days === 0 && warnCount > 0) {
-        showToast(`Calendar synced (${res.sync.synced_events} events), but Health API returned: ${res.sync.warnings[0]}`, true);
+        showToast(`Health API returned: ${res.sync.warnings[0]}`, true);
       } else if (warnCount > 0) {
-        showToast(`Synced ${res.sync.synced_days} health days & ${res.sync.synced_events} calendar events (${warnCount} partial warnings).`);
+        showToast(`Synced ${res.sync.synced_days} Pixel Watch days (${warnCount} partial warnings).`);
       } else {
-        showToast(`Synced ${res.sync.synced_days} Pixel Watch days & ${res.sync.synced_events} calendar events!`);
+        showToast(`Synced ${res.sync.synced_days} Pixel Watch days!`);
       }
     } catch (err) {
       showToast(err.message, true);
@@ -821,15 +757,6 @@ function wireEvents() {
   $("#connect-health-btn").addEventListener("click", async () => {
     try {
       const res = await api("/auth/google/start?provider=google_health");
-      window.location.href = res.auth_url;
-    } catch (err) {
-      showToast(err.message, true);
-    }
-  });
-
-  $("#connect-calendar-btn").addEventListener("click", async () => {
-    try {
-      const res = await api("/auth/google/start?provider=google_calendar");
       window.location.href = res.auth_url;
     } catch (err) {
       showToast(err.message, true);

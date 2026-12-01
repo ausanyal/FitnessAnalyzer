@@ -79,7 +79,7 @@
           <div class="card-header">
             <div>
               <h2 id="briefing-heading">AI Health Briefings</h2>
-              <p class="muted">Compares your Pixel Watch vitals against baselines + tomorrow's calendar</p>
+              <p class="muted">Compares your Pixel Watch vitals &amp; sleep against personal 30-day baselines</p>
             </div>
             <div class="btn-row">
               <button type="button" id="btn-morning-briefing" class="btn btn-primary">Morning Briefing</button>
@@ -91,7 +91,7 @@
           </div>
         </section>
 
-        <!-- Anomalies + Calendar Correlations -->
+        <!-- Anomalies + Habit Experiments -->
         <div class="two-col">
           <section class="card" aria-labelledby="anomalies-heading">
             <div class="card-header">
@@ -103,28 +103,17 @@
             <div id="anomalies-list" class="stack-list"></div>
           </section>
 
-          <section class="card" aria-labelledby="calendar-heading">
+          <section class="card" aria-labelledby="experiments-heading">
             <div class="card-header">
               <div>
-                <h2 id="calendar-heading">Calendar Correlations</h2>
-                <p class="muted">Schedule impact on sleep &amp; workouts</p>
+                <h2 id="experiments-heading">Personal Habit Experiments</h2>
+                <p class="muted">Test lifestyle changes against your baseline</p>
               </div>
+              <button type="button" id="open-exp-btn" class="btn btn-secondary">+ New</button>
             </div>
-            <div id="calendar-correlations" class="stack-list"></div>
+            <div id="experiments-list" class="stack-list"></div>
           </section>
         </div>
-
-        <!-- Habit Experiments -->
-        <section class="card" aria-labelledby="experiments-heading">
-          <div class="card-header">
-            <div>
-              <h2 id="experiments-heading">Personal Habit Experiments</h2>
-              <p class="muted">Test lifestyle changes (e.g., caffeine cutoff) against your baseline</p>
-            </div>
-            <button type="button" id="open-exp-btn" class="btn btn-secondary">+ New Experiment</button>
-          </div>
-          <div id="experiments-list" class="stack-list"></div>
-        </section>
       </div>
 
       <!-- Right Sticky AI Coach Chat Column -->
@@ -140,9 +129,9 @@
 
           <div class="quick-prompts" aria-label="Suggested questions">
             <button type="button" class="chip" data-prompt="Why did my HRV drop recently, and was there a strain or travel pattern?">Why did my HRV drop?</button>
-            <button type="button" class="chip" data-prompt="Plan my ideal bedtime and wake-up window around tomorrow's Google Calendar.">Plan tonight's bedtime</button>
+            <button type="button" class="chip" data-prompt="Analyze my sleep stages, bedtime consistency, and how to improve my sleep score.">Improve my sleep</button>
             <button type="button" class="chip" data-prompt="How is my active habit experiment affecting my sleep score and recovery?">Check my experiment</button>
-            <button type="button" class="chip" data-prompt="Which calendar habits are causing missed workouts or late nights?">Audit my schedule</button>
+            <button type="button" class="chip" data-prompt="Based on my latest readiness, RHR, and HRV, how hard should I train today?">Today's workout intensity</button>
           </div>
 
           <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
@@ -152,7 +141,7 @@
             <input
               id="chat-input"
               type="text"
-              placeholder="Ask about sleep, HRV, workouts, or tomorrow's schedule..."
+              placeholder="Ask about sleep, HRV, readiness, or workouts..."
               autocomplete="off"
               required
             />
@@ -189,9 +178,9 @@
         </fieldset>
 
         <fieldset class="field-group">
-          <legend>2. Google Health API (Pixel Watch) &amp; Calendar OAuth</legend>
+          <legend>2. Google Health API (Pixel Watch) OAuth</legend>
           <p class="helper">
-            In Google Cloud Console, enable <strong>Google Health API</strong> &amp; <strong>Google Calendar API</strong>, create a Web OAuth 2.0 Client ID, and add this Redirect URI:
+            In Google Cloud Console, enable <strong>Google Health API</strong>, create a Web OAuth 2.0 Client ID, and add this Redirect URI:
             <code id="redirect-uri-display">http://127.0.0.1:8765/auth/google/callback</code>
           </p>
           <label>
@@ -202,13 +191,9 @@
             Google Client Secret
             <input type="password" name="google_client_secret" id="set-google-secret" placeholder="GOCSPX-... (leave blank to keep existing)" autocomplete="off" />
           </label>
-          <p class="helper">
-            Google Health API requires an isolated OAuth token (separate from Calendar). Connect Pixel Watch first, then optionally connect Google Calendar:
-          </p>
           <div class="oauth-actions">
             <button type="button" id="connect-health-btn" class="btn btn-primary">Connect Pixel Watch (Google Health)</button>
-            <button type="button" id="connect-calendar-btn" class="btn btn-secondary">Connect Google Calendar</button>
-            <button type="button" id="disconnect-google-btn" class="btn btn-ghost" hidden>Disconnect All</button>
+            <button type="button" id="disconnect-google-btn" class="btn btn-ghost" hidden>Disconnect</button>
           </div>
         </fieldset>
 
