@@ -202,9 +202,13 @@
             Google Client Secret
             <input type="password" name="google_client_secret" id="set-google-secret" placeholder="GOCSPX-... (leave blank to keep existing)" autocomplete="off" />
           </label>
+          <p class="helper">
+            Google Health API requires an isolated OAuth token (separate from Calendar). Connect Pixel Watch first, then optionally connect Google Calendar:
+          </p>
           <div class="oauth-actions">
-            <button type="button" id="connect-google-btn" class="btn btn-primary">Connect Google Health &amp; Calendar</button>
-            <button type="button" id="disconnect-google-btn" class="btn btn-secondary" hidden>Disconnect</button>
+            <button type="button" id="connect-health-btn" class="btn btn-primary">Connect Pixel Watch (Google Health)</button>
+            <button type="button" id="connect-calendar-btn" class="btn btn-secondary">Connect Google Calendar</button>
+            <button type="button" id="disconnect-google-btn" class="btn btn-ghost" hidden>Disconnect All</button>
           </div>
         </fieldset>
 

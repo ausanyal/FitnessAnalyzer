@@ -27,33 +27,43 @@ GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 HEALTH_API_BASE = "https://health.googleapis.com/v4"
 CALENDAR_API_BASE = "https://www.googleapis.com/calendar/v3"
 
-GOOGLE_SCOPES = [
+HEALTH_SCOPES = [
     "https://www.googleapis.com/auth/googlehealth.sleep.readonly",
     "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
     "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
+    "https://www.googleapis.com/auth/googlehealth.settings.readonly",
+]
+
+CALENDAR_SCOPES = [
     "https://www.googleapis.com/auth/calendar.readonly",
 ]
 
-# In-memory CSRF state store for local single-user OAuth flow
-_PENDING_STATES: Dict[str, float] = {}
+# In-memory CSRF state store: state -> (expires_at, provider)
+_PENDING_STATES: Dict[str, Tuple[float, str]] = {}
 
 
-def build_auth_url(request_origin: str = "") -> Tuple[Optional[str], Optional[str]]:
+def build_auth_url(provider: str = "google_health", request_origin: str = "") -> Tuple[Optional[str], Optional[str]]:
     cfg = get_config(request_origin=request_origin)
     if not cfg["google_client_id"] or not cfg["google_client_secret"]:
         return None, "Missing GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET. Configure them in Settings or .env first."
 
-    state = secrets.token_urlsafe(24)
-    _PENDING_STATES[state] = time.time() + 600
+    if provider not in ("google_health", "google_calendar"):
+        provider = "google_health"
 
+    scopes = HEALTH_SCOPES if provider == "google_health" else CALENDAR_SCOPES
+    state = secrets.token_urlsafe(24)
+    _PENDING_STATES[state] = (time.time() + 600, provider)
+
+    # IMPORTANT: Do NOT set include_granted_scopes=true — Google Health API rejects tokens
+    # that contain any non-Health scope (like calendar.readonly) with DISALLOWED_OAUTH_SCOPES.
     params = {
         "client_id": cfg["google_client_id"],
         "redirect_uri": cfg["google_redirect_uri"],
         "response_type": "code",
-        "scope": " ".join(GOOGLE_SCOPES),
+        "scope": " ".join(scopes),
         "access_type": "offline",
         "prompt": "consent",
-        "include_granted_scopes": "true",
+        "include_granted_scopes": "false",
         "state": state,
     }
     return f"{GOOGLE_AUTH_URL}?{urllib.parse.urlencode(params)}", None
@@ -85,9 +95,10 @@ def _http_json(
 
 
 def exchange_code_for_tokens(code: str, state: str, request_origin: str = "") -> Dict[str, Any]:
-    exp = _PENDING_STATES.pop(state, None)
-    if not exp or exp < time.time():
+    state_entry = _PENDING_STATES.pop(state, None)
+    if not state_entry or state_entry[0] < time.time():
         raise RuntimeError("Invalid or expired OAuth state. Please restart the Google Sign-In flow.")
+    provider = state_entry[1]
 
     cfg = get_config(request_origin=request_origin)
     payload = _http_json(
@@ -108,30 +119,32 @@ def exchange_code_for_tokens(code: str, state: str, request_origin: str = "") ->
     expires_in = int(payload.get("expires_in", 3600))
     expires_at = int(time.time()) + expires_in - 60
 
-    # Try to fetch healthUserId from Google Health API identity endpoint
+    # Try to fetch healthUserId from Google Health API identity endpoint (only for Health token)
     health_user_id = None
-    try:
-        ident = _http_json(
-            f"{HEALTH_API_BASE}/users/me/identity",
-            headers={"Authorization": f"Bearer {access_token}"},
-        )
-        health_user_id = ident.get("healthUserId") or ident.get("name")
-    except Exception:
-        health_user_id = None
+    if provider == "google_health":
+        try:
+            ident = _http_json(
+                f"{HEALTH_API_BASE}/users/me/identity",
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            health_user_id = ident.get("healthUserId") or ident.get("name")
+        except Exception:
+            health_user_id = None
 
+    default_scopes = HEALTH_SCOPES if provider == "google_health" else CALENDAR_SCOPES
     save_oauth_token(
-        provider="google",
+        provider=provider,
         access_token=access_token,
         refresh_token=payload.get("refresh_token"),
         expires_at=expires_at,
-        scope=payload.get("scope", " ".join(GOOGLE_SCOPES)),
+        scope=payload.get("scope", " ".join(default_scopes)),
         health_user_id=health_user_id,
     )
-    return {"connected": True, "health_user_id": health_user_id, "scope": payload.get("scope", "")}
+    return {"connected": True, "provider": provider, "health_user_id": health_user_id, "scope": payload.get("scope", "")}
 
 
-def get_valid_access_token() -> Optional[str]:
-    token = get_oauth_token("google")
+def get_valid_access_token(provider: str = "google_health") -> Optional[str]:
+    token = get_oauth_token(provider)
     if not token:
         return None
     if token.get("expires_at", 0) > int(time.time()):
@@ -157,7 +170,7 @@ def get_valid_access_token() -> Optional[str]:
         return None
     expires_at = int(time.time()) + int(payload.get("expires_in", 3600)) - 60
     save_oauth_token(
-        provider="google",
+        provider=provider,
         access_token=new_access,
         refresh_token=refresh_token,
         expires_at=expires_at,
@@ -169,18 +182,26 @@ def get_valid_access_token() -> Optional[str]:
 
 def get_connection_status() -> Dict[str, Any]:
     cfg = get_config()
-    token = get_oauth_token("google")
+    health_tok = get_oauth_token("google_health")
+    cal_tok = get_oauth_token("google_calendar")
+    health_connected = bool(health_tok and health_tok.get("access_token"))
+    cal_connected = bool(cal_tok and cal_tok.get("access_token"))
     return {
         "oauth_configured": bool(cfg["google_client_id"] and cfg["google_client_secret"]),
-        "connected": bool(token and token.get("access_token")),
-        "health_user_id": token.get("health_user_id") if token else None,
-        "scopes": (token.get("scope", "").split() if token else []),
-        "updated_at": token.get("updated_at") if token else None,
+        "connected": health_connected or cal_connected,
+        "health_connected": health_connected,
+        "calendar_connected": cal_connected,
+        "health_user_id": health_tok.get("health_user_id") if health_tok else None,
+        "scopes": (health_tok.get("scope", "").split() if health_tok else [])
+        + (cal_tok.get("scope", "").split() if cal_tok else []),
+        "updated_at": (health_tok or cal_tok or {}).get("updated_at"),
     }
 
 
 def disconnect_google() -> None:
     delete_oauth_token("google")
+    delete_oauth_token("google_health")
+    delete_oauth_token("google_calendar")
 
 
 def _kebab_to_camel(s: str) -> str:
@@ -297,11 +318,11 @@ def _fetch_health_datapoints(
 
 def sync_google_health_and_calendar(days: int = 30) -> Dict[str, Any]:
     """Pull Pixel Watch metrics from Google Health API v4 and schedule from Google Calendar API v3."""
-    access_token = get_valid_access_token()
-    if not access_token:
-        raise RuntimeError("Not connected to Google OAuth. Click 'Connect Google' in Settings first.")
+    health_token = get_valid_access_token("google_health")
+    cal_token = get_valid_access_token("google_calendar")
+    if not health_token and not cal_token:
+        raise RuntimeError("Not connected. Open Settings & OAuth and click 'Connect Pixel Watch (Google Health)'.")
 
-    headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
     end_dt = datetime.now(timezone.utc)
     start_dt = end_dt - timedelta(days=days)
     start_date_str = start_dt.strftime("%Y-%m-%d")
@@ -325,6 +346,13 @@ def sync_google_health_and_calendar(days: int = 30) -> Dict[str, Any]:
         ("steps", "steps"),
         ("active-zone-minutes", "active_zone_min"),
     ]
+
+    if health_token:
+        headers = {"Authorization": f"Bearer {health_token}", "Accept": "application/json"}
+    else:
+        headers = {}
+        data_types = []
+        warnings.append("Pixel Watch (Google Health) is not connected yet.")
 
     for api_type, field in data_types:
         camel = _kebab_to_camel(api_type)
@@ -433,51 +461,53 @@ def sync_google_health_and_calendar(days: int = 30) -> Dict[str, Any]:
         synced_metrics = upsert_daily_metrics(list(daily_map.values()))
 
     # Fetch Google Calendar events (past `days` + next 2 days for upcoming briefings)
-    cal_end_iso = (end_dt + timedelta(days=2)).strftime("%Y-%m-%dT23:59:59Z")
-    cal_url = (
-        f"{CALENDAR_API_BASE}/calendars/primary/events"
-        f"?timeMin={urllib.parse.quote(start_iso)}"
-        f"&timeMax={urllib.parse.quote(cal_end_iso)}"
-        f"&singleEvents=true&orderBy=startTime&maxResults=250"
-    )
     synced_events = 0
-    try:
-        cal_payload = _http_json(cal_url, headers=headers)
-        cal_items = cal_payload.get("items") or []
-        parsed_events: List[Dict[str, Any]] = []
-        for item in cal_items:
-            start_raw = (item.get("start") or {}).get("dateTime")
-            end_raw = (item.get("end") or {}).get("dateTime")
-            if not start_raw or "T" not in start_raw:
-                continue
-            d = start_raw[:10]
-            st = start_raw.split("T")[1][:5]
-            et = end_raw.split("T")[1][:5] if (end_raw and "T" in end_raw) else st
-            title = item.get("summary") or "Untitled Event"
-            low = title.lower()
-            if any(k in low for k in ("run", "gym", "workout", "yoga", "swim", "strength", "exercise")):
-                cat = "workout"
-            elif any(k in low for k in ("flight", "airport", "train", "travel")):
-                cat = "travel"
-            elif int(et[:2]) >= 21:
-                cat = "late_work"
-            else:
-                cat = "work"
-            parsed_events.append(
-                {
-                    "id": f"gcal-{item.get('id', secrets.token_hex(6))}",
-                    "date": d,
-                    "title": title,
-                    "start_time": st,
-                    "end_time": et,
-                    "category": cat,
-                    "source": "google_calendar",
-                }
-            )
-        if parsed_events:
-            synced_events = upsert_calendar_events(parsed_events)
-    except Exception as exc:
-        warnings.append(f"google_calendar: {exc}")
+    if cal_token:
+        cal_headers = {"Authorization": f"Bearer {cal_token}", "Accept": "application/json"}
+        cal_end_iso = (end_dt + timedelta(days=2)).strftime("%Y-%m-%dT23:59:59Z")
+        cal_url = (
+            f"{CALENDAR_API_BASE}/calendars/primary/events"
+            f"?timeMin={urllib.parse.quote(start_iso)}"
+            f"&timeMax={urllib.parse.quote(cal_end_iso)}"
+            f"&singleEvents=true&orderBy=startTime&maxResults=250"
+        )
+        try:
+            cal_payload = _http_json(cal_url, headers=cal_headers)
+            cal_items = cal_payload.get("items") or []
+            parsed_events: List[Dict[str, Any]] = []
+            for item in cal_items:
+                start_raw = (item.get("start") or {}).get("dateTime")
+                end_raw = (item.get("end") or {}).get("dateTime")
+                if not start_raw or "T" not in start_raw:
+                    continue
+                d = start_raw[:10]
+                st = start_raw.split("T")[1][:5]
+                et = end_raw.split("T")[1][:5] if (end_raw and "T" in end_raw) else st
+                title = item.get("summary") or "Untitled Event"
+                low = title.lower()
+                if any(k in low for k in ("run", "gym", "workout", "yoga", "swim", "strength", "exercise")):
+                    cat = "workout"
+                elif any(k in low for k in ("flight", "airport", "train", "travel")):
+                    cat = "travel"
+                elif int(et[:2]) >= 21:
+                    cat = "late_work"
+                else:
+                    cat = "work"
+                parsed_events.append(
+                    {
+                        "id": f"gcal-{item.get('id', secrets.token_hex(6))}",
+                        "date": d,
+                        "title": title,
+                        "start_time": st,
+                        "end_time": et,
+                        "category": cat,
+                        "source": "google_calendar",
+                    }
+                )
+            if parsed_events:
+                synced_events = upsert_calendar_events(parsed_events)
+        except Exception as exc:
+            warnings.append(f"google_calendar: {exc}")
 
     return {
         "synced_days": synced_metrics,

@@ -164,7 +164,8 @@ class HealthTrackerHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/auth/google/start":
-                url, err = build_auth_url(request_origin=origin)
+                provider = (qs.get("provider") or ["google_health"])[0]
+                url, err = build_auth_url(provider=provider, request_origin=origin)
                 if err or not url:
                     self._send_json({"error": err}, status=HTTPStatus.BAD_REQUEST)
                     return

@@ -602,15 +602,29 @@ function updateConnectionUi(data) {
   const pill = $("#connection-pill");
   const conn = data.connection || {};
   const cfg = data.config || {};
-  if (conn.connected) {
+  if (conn.health_connected && conn.calendar_connected) {
+    pill.textContent = "Health + Calendar Live";
+    pill.className = "pill pill-live";
+    $("#disconnect-google-btn").hidden = false;
+  } else if (conn.health_connected) {
     pill.textContent = "Google Health Live";
     pill.className = "pill pill-live";
+    $("#disconnect-google-btn").hidden = false;
+  } else if (conn.calendar_connected) {
+    pill.textContent = "Calendar Live (Connect Health)";
+    pill.className = "pill pill-demo";
     $("#disconnect-google-btn").hidden = false;
   } else {
     pill.textContent = `Demo ${state.days}d`;
     pill.className = "pill pill-demo";
     $("#disconnect-google-btn").hidden = true;
   }
+  $("#connect-health-btn").textContent = conn.health_connected
+    ? "✓ Pixel Watch Connected (Reconnect)"
+    : "Connect Pixel Watch (Google Health)";
+  $("#connect-calendar-btn").textContent = conn.calendar_connected
+    ? "✓ Calendar Connected (Reconnect)"
+    : "Connect Google Calendar";
 
   $("#coach-model-label").textContent = cfg.has_gemini_api_key
     ? `Live · ${cfg.gemini_model}`
@@ -804,9 +818,18 @@ function wireEvents() {
     }
   });
 
-  $("#connect-google-btn").addEventListener("click", async () => {
+  $("#connect-health-btn").addEventListener("click", async () => {
     try {
-      const res = await api("/auth/google/start");
+      const res = await api("/auth/google/start?provider=google_health");
+      window.location.href = res.auth_url;
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  $("#connect-calendar-btn").addEventListener("click", async () => {
+    try {
+      const res = await api("/auth/google/start?provider=google_calendar");
       window.location.href = res.auth_url;
     } catch (err) {
       showToast(err.message, true);
