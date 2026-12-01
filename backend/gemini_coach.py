@@ -15,6 +15,13 @@ from backend.config import DEFAULT_MODEL, get_config
 
 INTERACTIONS_REST_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 API_REVISION = "2026-05-20"
+DEEP_RESEARCH_AGENT = "deep-research-preview-04-2026"
+ALLOWED_MODELS = {
+    "gemini-4-hydrogen",
+    "gemini-4-argon",
+    "gemini-4-neon",
+    "gemini-4-carbon",
+}
 
 SYSTEM_INSTRUCTION = """You are PulseCoach, an analytical, warm, evidence-based personal health and sleep coach powered by Pixel Watch (Google Health) data.
 Your coaching style mirrors a thoughtful personal health analyst:
@@ -31,17 +38,30 @@ def _build_health_context(
     anomalies: List[Dict[str, Any]],
     correlations: Dict[str, Any],
     experiments: List[Dict[str, Any]],
+    derivatives: Optional[Dict[str, Any]] = None,
 ) -> str:
-    recent = rows[-10:] if rows else []
+    recent = rows[-14:] if rows else []
+    deriv_summary = {}
+    if derivatives:
+        deriv_summary = {
+            "acwr": derivatives.get("acwr"),
+            "autonomic": derivatives.get("autonomic"),
+            "sleep_circadian": derivatives.get("sleep_circadian"),
+            "illness_radar": derivatives.get("illness_radar"),
+            "personal_correlations": derivatives.get("personal_correlations"),
+        }
     payload = {
         "latest_day": rows[-1] if rows else None,
+        "advanced_derivatives": deriv_summary,
         "baselines_30d": baselines,
-        "recent_10_days": [
+        "recent_14_days": [
             {
                 "date": r["date"],
                 "readiness": r.get("readiness_score"),
                 "sleep_score": r.get("sleep_score"),
                 "sleep_min": r.get("sleep_duration_min"),
+                "deep_min": r.get("deep_sleep_min"),
+                "rem_min": r.get("rem_sleep_min"),
                 "bedtime": r.get("bedtime"),
                 "wake": r.get("wake_time"),
                 "awakenings": r.get("sleep_awakenings"),
@@ -55,7 +75,6 @@ def _build_health_context(
             for r in recent
         ],
         "detected_anomalies": anomalies[:5],
-        "calendar_correlations": correlations,
         "habit_experiments": [
             {
                 "name": e["name"],
@@ -237,6 +256,12 @@ def _local_fallback_chat(
     )
 
 
+def _resolve_model(model_override: Optional[str], default_model: str) -> str:
+    if model_override and model_override in ALLOWED_MODELS:
+        return model_override
+    return default_model if default_model in ALLOWED_MODELS else DEFAULT_MODEL
+
+
 def generate_briefing(
     kind: str,
     rows: List[Dict[str, Any]],
@@ -244,11 +269,13 @@ def generate_briefing(
     anomalies: List[Dict[str, Any]],
     correlations: Dict[str, Any],
     experiments: List[Dict[str, Any]],
+    derivatives: Optional[Dict[str, Any]] = None,
+    model_override: Optional[str] = None,
 ) -> Tuple[str, str]:
     """Generate a Morning or Evening briefing. Returns (markdown_content, model_used)."""
     cfg = get_config()
     api_key = cfg["gemini_api_key"]
-    model = cfg["gemini_model"] or DEFAULT_MODEL
+    model = _resolve_model(model_override, cfg["gemini_model"] or DEFAULT_MODEL)
 
     if not api_key:
         return (
@@ -256,21 +283,21 @@ def generate_briefing(
             "local-preview",
         )
 
-    context_json = _build_health_context(rows, baselines, anomalies, correlations, experiments)
+    context_json = _build_health_context(rows, baselines, anomalies, correlations, experiments, derivatives=derivatives)
     if kind == "evening":
         task = (
-            "Write a concise, actionable **Evening Wind-Down Briefing** based on today's activity, recent sleep/HRV trends, "
-            "any anomalies, and tomorrow's Google Calendar schedule. Include a specific recommended bedtime window tonight, "
-            "one recovery focus, and a brief check-in on any active habit experiment."
+            "Write a concise, actionable **Evening Wind-Down Briefing** based on today's activity load (ACWR), "
+            "recent sleep architecture (Deep/REM %, Sleep Debt, Circadian Drift), HRV CV%, and any strain anomalies. "
+            "Include a specific recommended bedtime window tonight, one recovery focus, and an active experiment check-in."
         )
     else:
         task = (
             "Write a concise, actionable **Morning Health & Readiness Briefing** comparing last night's sleep and vitals "
-            "(RHR, HRV, skin temp, breathing rate) against personal 30-day baselines, highlighting any anomaly or travel/strain recovery, "
-            "and suggesting realistic energy/workout pacing around today's and tomorrow's calendar."
+            "(RHR, HRV, HRV CV%, skin temp, breathing rate, Illness Radar, ACWR) against personal 30-day baselines, "
+            "highlighting any anomaly or strain recovery, and suggesting ideal training/recovery intensity today."
         )
 
-    prompt = f"{task}\n\nHere is the user's structured Pixel Watch + Google Calendar telemetry:\n```json\n{context_json}\n```"
+    prompt = f"{task}\n\nHere is the user's structured Pixel Watch telemetry & derivatives:\n```json\n{context_json}\n```"
     text, _ = _call_gemini(prompt, api_key=api_key, model=model)
     return text, model
 
@@ -283,20 +310,22 @@ def chat_with_coach(
     correlations: Dict[str, Any],
     experiments: List[Dict[str, Any]],
     previous_interaction_id: Optional[str] = None,
+    derivatives: Optional[Dict[str, Any]] = None,
+    model_override: Optional[str] = None,
 ) -> Tuple[str, Optional[str], str]:
     """Chat with the AI Health Coach. Returns (reply_markdown, interaction_id, model_used)."""
     cfg = get_config()
     api_key = cfg["gemini_api_key"]
-    model = cfg["gemini_model"] or DEFAULT_MODEL
+    model = _resolve_model(model_override, cfg["gemini_model"] or DEFAULT_MODEL)
 
     if not api_key:
         reply = _local_fallback_chat(user_message, rows, baselines, anomalies, correlations)
         return reply, None, "local-preview"
 
-    context_json = _build_health_context(rows, baselines, anomalies, correlations, experiments)
+    context_json = _build_health_context(rows, baselines, anomalies, correlations, experiments, derivatives=derivatives)
     prompt = (
         f"User question: {user_message}\n\n"
-        f"Current Pixel Watch + Google Calendar telemetry:\n```json\n{context_json}\n```"
+        f"Current Pixel Watch telemetry & advanced derivatives:\n```json\n{context_json}\n```"
     )
     text, interaction_id = _call_gemini(
         prompt,
@@ -305,3 +334,120 @@ def chat_with_coach(
         previous_interaction_id=previous_interaction_id,
     )
     return text, interaction_id, model
+
+
+def start_deep_research(
+    topic: str,
+    rows: List[Dict[str, Any]],
+    baselines: Dict[str, Dict[str, Any]],
+    anomalies: List[Dict[str, Any]],
+    experiments: List[Dict[str, Any]],
+    derivatives: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Start a Gemini Deep Research background task grounded in the user's Pixel Watch metrics."""
+    cfg = get_config()
+    api_key = cfg["gemini_api_key"]
+    if not api_key:
+        return {
+            "status": "completed",
+            "id": "local-preview",
+            "agent": "local-preview",
+            "output_text": (
+                f"### Deep Research Preview: {topic}\n\n"
+                "Add your **Gemini API Key** in **Settings & OAuth** to run live **Gemini Deep Research (`deep-research-preview-04-2026`)**, "
+                "which combines peer-reviewed sleep/sports-science literature with your exact Pixel Watch derivatives (ACWR, HRV CV%, Sleep Debt, and Circadian Drift).\n\n"
+                "> *Tip: You can also click **AI Dossier** in the top bar to export a ready-to-paste Markdown dossier for your Google AI Pro Gemini app or NotebookLM.*"
+            ),
+        }
+
+    context_json = _build_health_context(rows, baselines, anomalies, {}, experiments, derivatives=derivatives)
+    prompt = (
+        f"Conduct an evidence-based Deep Research report tailored to this user's Pixel Watch telemetry and derivatives.\n"
+        f"Research question: {topic}\n\n"
+        f"Ground every protocol, threshold, and recommendation in peer-reviewed sleep/sports physiology AND the user's actual numbers below:\n"
+        f"```json\n{context_json}\n```"
+    )
+
+    try:
+        from google import genai  # type: ignore
+
+        client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
+        inter = client.interactions.create(
+            agent=DEEP_RESEARCH_AGENT,
+            input=prompt,
+            background=True,
+        )
+        return {
+            "id": getattr(inter, "id", None),
+            "status": getattr(inter, "status", "in_progress"),
+            "agent": DEEP_RESEARCH_AGENT,
+            "output_text": getattr(inter, "output_text", None) or "",
+        }
+    except ImportError:
+        pass
+
+    req = urllib.request.Request(
+        INTERACTIONS_REST_URL,
+        data=json.dumps({"agent": DEEP_RESEARCH_AGENT, "input": prompt, "background": True}).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+            "Api-Revision": API_REVISION,
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return {
+        "id": data.get("id"),
+        "status": data.get("status", "in_progress"),
+        "agent": DEEP_RESEARCH_AGENT,
+        "output_text": data.get("output_text") or "",
+    }
+
+
+def poll_deep_research(interaction_id: str) -> Dict[str, Any]:
+    """Poll status of a running Gemini Deep Research background interaction."""
+    cfg = get_config()
+    api_key = cfg["gemini_api_key"]
+    if not api_key or interaction_id == "local-preview":
+        return {"id": interaction_id, "status": "completed", "output_text": ""}
+
+    try:
+        from google import genai  # type: ignore
+
+        client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
+        inter = client.interactions.get(interaction_id)
+        return {
+            "id": getattr(inter, "id", interaction_id),
+            "status": getattr(inter, "status", "in_progress"),
+            "output_text": getattr(inter, "output_text", None) or "",
+        }
+    except ImportError:
+        pass
+
+    req = urllib.request.Request(
+        f"{INTERACTIONS_REST_URL}/{interaction_id}",
+        headers={
+            "x-goog-api-key": api_key,
+            "Api-Revision": API_REVISION,
+        },
+        method="GET",
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+
+    text_parts: List[str] = []
+    if isinstance(data.get("output_text"), str):
+        text_parts.append(data["output_text"])
+    else:
+        for step in data.get("steps") or []:
+            if step.get("type") == "model_output":
+                for block in step.get("content") or []:
+                    if block.get("type") == "text" and block.get("text"):
+                        text_parts.append(block["text"])
+    return {
+        "id": data.get("id", interaction_id),
+        "status": data.get("status", "in_progress"),
+        "output_text": "\n".join(text_parts).strip(),
+    }

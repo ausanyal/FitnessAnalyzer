@@ -12,8 +12,10 @@ from typing import Any, Dict, Optional
 from backend.analytics import (
     analyze_calendar_correlations,
     compute_baselines,
+    compute_derivatives,
     detect_anomalies,
     evaluate_experiments,
+    export_ai_dossier,
     export_metrics_csv,
 )
 from backend.config import FRONTEND_DIR, get_config, get_public_config, save_settings
@@ -31,7 +33,12 @@ from backend.database import (
     update_experiment_status,
 )
 from backend.demo_data import seed_demo_data_if_empty
-from backend.gemini_coach import chat_with_coach, generate_briefing
+from backend.gemini_coach import (
+    chat_with_coach,
+    generate_briefing,
+    poll_deep_research,
+    start_deep_research,
+)
 from backend.google_oauth import (
     build_auth_url,
     disconnect_google,
@@ -52,6 +59,7 @@ def build_dashboard_payload(days: int = 30, request_origin: str = "") -> Dict[st
         end_d = date.fromordinal(end_d).isoformat()
     events = get_calendar_events(start_date=start_d, end_date=end_d) if start_d else []
     baselines = compute_baselines(rows)
+    derivatives = compute_derivatives(rows, baselines, target_sleep_hours=cfg["target_sleep_hours"])
     anomalies = detect_anomalies(rows, baselines)
     correlations = analyze_calendar_correlations(rows, events, target_bedtime=cfg["target_bedtime"])
     experiments = evaluate_experiments(rows, list_experiments())
@@ -60,6 +68,7 @@ def build_dashboard_payload(days: int = 30, request_origin: str = "") -> Dict[st
     return {
         "metrics": rows,
         "baselines": baselines,
+        "derivatives": derivatives,
         "anomalies": anomalies,
         "calendar_events": events,
         "correlations": correlations,
@@ -163,6 +172,31 @@ class HealthTrackerHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if path == "/api/export/dossier":
+                days = int((qs.get("days") or ["90"])[0])
+                payload = build_dashboard_payload(days=days, request_origin=origin)
+                md = export_ai_dossier(
+                    rows=payload["metrics"],
+                    baselines=payload["baselines"],
+                    derivatives=payload["derivatives"],
+                    anomalies=payload["anomalies"],
+                    experiments=payload["experiments"],
+                )
+                self._send_text(
+                    md,
+                    content_type="text/markdown; charset=utf-8",
+                    extra_headers={"Content-Disposition": 'attachment; filename="pixel-watch-ai-dossier.md"'},
+                )
+                return
+
+            if path == "/api/deep-research":
+                inter_id = (qs.get("id") or [""])[0]
+                if not inter_id:
+                    self._send_json({"error": "Missing id"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json(poll_deep_research(inter_id))
+                return
+
             if path == "/auth/google/start":
                 provider = (qs.get("provider") or ["google_health"])[0]
                 url, err = build_auth_url(provider=provider, request_origin=origin)
@@ -231,6 +265,7 @@ class HealthTrackerHandler(BaseHTTPRequestHandler):
                 kind = body.get("kind", "morning")
                 if kind not in ("morning", "evening"):
                     kind = "morning"
+                model_override = body.get("model")
                 payload = build_dashboard_payload(days=30)
                 content, model_used = generate_briefing(
                     kind=kind,
@@ -239,10 +274,26 @@ class HealthTrackerHandler(BaseHTTPRequestHandler):
                     anomalies=payload["anomalies"],
                     correlations=payload["correlations"],
                     experiments=payload["experiments"],
+                    derivatives=payload["derivatives"],
+                    model_override=model_override,
                 )
                 latest_date = payload["metrics"][-1]["date"] if payload["metrics"] else date.today().isoformat()
                 saved = save_briefing(date=latest_date, kind=kind, model=model_used, content=content)
                 self._send_json({"briefing": saved})
+                return
+
+            if path == "/api/deep-research":
+                topic = (body.get("topic") or "Design a 4-week evidence-based sleep, HRV, and training recovery protocol for my Pixel Watch baselines.").strip()
+                payload = build_dashboard_payload(days=60)
+                result = start_deep_research(
+                    topic=topic,
+                    rows=payload["metrics"],
+                    baselines=payload["baselines"],
+                    anomalies=payload["anomalies"],
+                    experiments=payload["experiments"],
+                    derivatives=payload["derivatives"],
+                )
+                self._send_json(result)
                 return
 
             if path == "/api/chat":
@@ -251,6 +302,7 @@ class HealthTrackerHandler(BaseHTTPRequestHandler):
                     self._send_json({"error": "Message cannot be empty"}, status=HTTPStatus.BAD_REQUEST)
                     return
 
+                model_override = body.get("model")
                 history = get_chat_history(limit=10)
                 prev_id = None
                 for h in reversed(history):
@@ -268,6 +320,8 @@ class HealthTrackerHandler(BaseHTTPRequestHandler):
                     correlations=payload["correlations"],
                     experiments=payload["experiments"],
                     previous_interaction_id=prev_id,
+                    derivatives=payload["derivatives"],
+                    model_override=model_override,
                 )
                 saved = save_chat_message("assistant", reply, interaction_id=interaction_id)
                 self._send_json({"reply": saved, "model": model_used})

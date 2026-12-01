@@ -27,11 +27,15 @@
       <div class="segmented" role="group" aria-label="Time range">
         <button type="button" class="seg-btn" data-days="14">14d</button>
         <button type="button" class="seg-btn active" data-days="30">30d</button>
+        <button type="button" class="seg-btn" data-days="90">90d</button>
       </div>
 
-      <button type="button" id="sync-btn" class="btn btn-secondary" title="Sync Google Health & Calendar">
+      <button type="button" id="sync-btn" class="btn btn-secondary" title="Sync Pixel Watch via Google Health">
         Sync Google
       </button>
+      <a href="/api/export/dossier" class="btn btn-secondary" download="pixel-watch-ai-dossier.md" title="Export Markdown Health Dossier for Google AI Pro or NotebookLM">
+        AI Dossier
+      </a>
       <a href="/api/export/csv" class="btn btn-secondary" download="pixel-watch-health-export.csv">
         Export CSV
       </a>
@@ -50,6 +54,9 @@
     <!-- KPI Baseline Strip -->
     <section aria-label="Today's key health metrics" class="kpi-grid" id="kpi-grid"></section>
 
+    <!-- Advanced Physiological Derivatives Strip -->
+    <section aria-label="Advanced health derivatives" class="deriv-grid" id="deriv-grid"></section>
+
     <div class="workspace-grid">
       <!-- Left Main Analytics Column -->
       <div class="main-col">
@@ -57,37 +64,80 @@
         <section class="card chart-card" aria-labelledby="chart-heading">
           <div class="card-header">
             <div>
-              <h2 id="chart-heading">Trends &amp; Personal Baselines</h2>
+              <h2 id="chart-heading">Trends &amp; Visual Intelligence</h2>
               <p class="muted" id="chart-subtitle">Shaded band shows your 30-day normal range (±1 SD)</p>
             </div>
             <div class="segmented" id="chart-tabs" role="tablist" aria-label="Chart view">
               <button type="button" role="tab" aria-selected="true" class="seg-btn active" data-chart="readiness_sleep">Readiness &amp; Sleep</button>
               <button type="button" role="tab" aria-selected="false" class="seg-btn" data-chart="hrv_rhr">HRV &amp; RHR</button>
               <button type="button" role="tab" aria-selected="false" class="seg-btn" data-chart="sleep_stages">Sleep Stages</button>
+              <button type="button" role="tab" aria-selected="false" class="seg-btn" data-chart="sleep_ribbon">Sleep Ribbon</button>
+              <button type="button" role="tab" aria-selected="false" class="seg-btn" data-chart="quadrant">Recovery vs Strain</button>
               <button type="button" role="tab" aria-selected="false" class="seg-btn" data-chart="activity">Activity</button>
             </div>
           </div>
           <div class="chart-wrap">
-            <svg id="trend-svg" class="trend-svg" viewBox="0 0 760 270" role="img" aria-label="Health trends chart"></svg>
+            <svg id="trend-svg" class="trend-svg" viewBox="0 0 760 275" role="img" aria-label="Health trends chart"></svg>
             <div id="chart-tooltip" class="chart-tooltip" hidden></div>
           </div>
           <div class="chart-legend" id="chart-legend"></div>
         </section>
 
-        <!-- AI Morning / Evening Briefings -->
+        <!-- 6-Axis Biometric Radar + Biometric Heatmap -->
+        <div class="two-col">
+          <section class="card" aria-labelledby="radar-heading">
+            <div class="card-header">
+              <div>
+                <h2 id="radar-heading">Biometric Radar</h2>
+                <p class="muted">Today (emerald) vs. 30-day baseline (indigo)</p>
+              </div>
+            </div>
+            <svg id="radar-svg" class="radar-svg" viewBox="0 0 320 240" role="img" aria-label="6-axis biometric radar chart"></svg>
+          </section>
+
+          <section class="card" aria-labelledby="heatmap-heading">
+            <div class="card-header">
+              <div>
+                <h2 id="heatmap-heading">Biometric Heatmap</h2>
+                <p class="muted">Daily intensity across your window</p>
+              </div>
+              <select id="heatmap-metric" class="compact-select" aria-label="Heatmap metric">
+                <option value="readiness_score">Readiness</option>
+                <option value="sleep_score">Sleep Score</option>
+                <option value="hrv_rmssd">HRV (ms)</option>
+                <option value="steps">Steps</option>
+              </select>
+            </div>
+            <div id="heatmap-grid" class="heatmap-grid"></div>
+          </section>
+        </div>
+
+        <!-- Personal Correlations -->
+        <section class="card" aria-labelledby="corr-heading">
+          <div class="card-header">
+            <div>
+              <h2 id="corr-heading">Personal Correlation Engine</h2>
+              <p class="muted">Statistically computed Pearson relationships from your own Pixel Watch history</p>
+            </div>
+          </div>
+          <div id="correlations-list" class="corr-grid"></div>
+        </section>
+
+        <!-- AI Morning / Evening Briefings & Deep Research -->
         <section class="card" aria-labelledby="briefing-heading">
           <div class="card-header">
             <div>
-              <h2 id="briefing-heading">AI Health Briefings</h2>
-              <p class="muted">Compares your Pixel Watch vitals &amp; sleep against personal 30-day baselines</p>
+              <h2 id="briefing-heading">AI Health Briefings &amp; Deep Research</h2>
+              <p class="muted">Grounded in your ACWR, HRV CV%, Sleep Debt, Circadian Drift &amp; 30-day baselines</p>
             </div>
             <div class="btn-row">
               <button type="button" id="btn-morning-briefing" class="btn btn-primary">Morning Briefing</button>
               <button type="button" id="btn-evening-briefing" class="btn btn-secondary">Evening Wind-Down</button>
+              <button type="button" id="btn-deep-research" class="btn btn-indigo" title="Run Gemini Deep Research grounded in your biometrics">Deep Research</button>
             </div>
           </div>
           <div id="briefing-body" class="markdown-body briefing-box">
-            <p class="muted">Click <strong>Morning Briefing</strong> or <strong>Evening Wind-Down</strong> to generate a personalized Gemini 4 Hydrogen report.</p>
+            <p class="muted">Click <strong>Morning Briefing</strong>, <strong>Evening Wind-Down</strong>, or <strong>Deep Research</strong> to generate a personalized Gemini 4 report.</p>
           </div>
         </section>
 
@@ -124,7 +174,15 @@
               <h2>Gemini Health Coach</h2>
               <p class="muted" id="coach-model-label">Model: gemini-4-hydrogen</p>
             </div>
-            <button type="button" id="clear-chat-btn" class="btn btn-ghost">Clear</button>
+            <div class="btn-row">
+              <select id="chat-model-select" class="compact-select" aria-label="Choose Gemini model for chat" title="Switch Gemini model per message">
+                <option value="gemini-4-hydrogen">4 Hydrogen (Fast)</option>
+                <option value="gemini-4-argon">4 Argon (Reasoning)</option>
+                <option value="gemini-4-neon">4 Neon (Frontier)</option>
+                <option value="gemini-4-carbon">4 Carbon (Deep Frontier)</option>
+              </select>
+              <button type="button" id="clear-chat-btn" class="btn btn-ghost">Clear</button>
+            </div>
           </div>
 
           <div class="quick-prompts" aria-label="Suggested questions">
@@ -170,9 +228,10 @@
           <label>
             Model
             <select name="gemini_model" id="set-gemini-model">
-              <option value="gemini-4-hydrogen">gemini-4-hydrogen (Fast, balanced — Recommended)</option>
+              <option value="gemini-4-hydrogen">gemini-4-hydrogen (Fast, balanced — Default)</option>
               <option value="gemini-4-argon">gemini-4-argon (Efficient reasoning)</option>
               <option value="gemini-4-neon">gemini-4-neon (Frontier intelligence)</option>
+              <option value="gemini-4-carbon">gemini-4-carbon (Strongest frontier reasoning, 1M context)</option>
             </select>
           </label>
         </fieldset>

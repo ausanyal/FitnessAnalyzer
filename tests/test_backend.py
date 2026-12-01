@@ -7,8 +7,10 @@ from pathlib import Path
 from backend.analytics import (
     analyze_calendar_correlations,
     compute_baselines,
+    compute_derivatives,
     detect_anomalies,
     evaluate_experiments,
+    export_ai_dossier,
     export_metrics_csv,
 )
 from backend.database import (
@@ -90,6 +92,23 @@ class TestHealthTrackerBackend(unittest.TestCase):
         content, model = generate_briefing("morning", rows, baselines, anomalies, corr, exps)
         self.assertIn("Morning Health Briefing", content)
         self.assertEqual(model, "local-preview")
+
+    def test_advanced_derivatives_and_ai_dossier(self) -> None:
+        rows = get_daily_metrics(days=30, db_path=self.db_path)
+        baselines = compute_baselines(rows)
+        deriv = compute_derivatives(rows, baselines, target_sleep_hours=7.5)
+        self.assertIn("acwr", deriv)
+        self.assertIn("autonomic", deriv)
+        self.assertIn("sleep_circadian", deriv)
+        self.assertIn("illness_radar", deriv)
+        self.assertEqual(len(deriv["biometric_radar"]), 6)
+        self.assertGreater(len(deriv["personal_correlations"]), 0)
+
+        anomalies = detect_anomalies(rows, baselines)
+        exps = evaluate_experiments(rows, list_experiments(self.db_path))
+        dossier = export_ai_dossier(rows, baselines, deriv, anomalies, exps)
+        self.assertIn("Training Load (ACWR)", dossier)
+        self.assertIn("Allostatic Load / Illness Radar", dossier)
 
 
 if __name__ == "__main__":
